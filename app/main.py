@@ -6,9 +6,9 @@ from app.routes_auth import router as auth_router
 
 app = FastAPI(title="Gym Class Booking API", version="1.0.0")
 
+app.include_router(auth_router)
 app.include_router(classes_router)
 app.include_router(enrollments_router)
-app.include_router(auth_router)
 
 
 @app.on_event("startup")
