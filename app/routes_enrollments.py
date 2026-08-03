@@ -19,22 +19,17 @@ def create_enrollment(
     """
     Enroll a member into a class.
 
-    Requires authentication. The authenticated user's ID should match
-    the user_id in the enrollment request.
+    Requires authentication. The member identity comes from the JWT,
+    not client-supplied request data.
     """
-    # Verify the authenticated user is enrolling themselves
-    if current_user.user_id != enrollment.user_id:
-        raise HTTPException(
-            status_code=403,
-            detail="You can only enroll yourself"
-        )
-
     try:
         new_enrollment = services.create_enrollment(
-            db, enrollment.user_id, enrollment.class_id,
+            db, current_user.user_id, enrollment.class_id,
             enrollment.seats_requested, enrollment.idempotency_key
         )
         return EnrollmentResponse(enrollment_id=new_enrollment.id, status=new_enrollment.status)
+    except services.IdempotencyConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception:

@@ -19,7 +19,7 @@ from app import services
 SEED_PASSWORD = "securepassword123"
 
 
-def seed_user(user_id, email, full_name, phone=None):
+def seed_user(user_id, email, full_name, phone=None, is_admin=False):
     print(f"Creating member {user_id}...")
     db = SessionLocal()
     try:
@@ -27,8 +27,10 @@ def seed_user(user_id, email, full_name, phone=None):
         if user:
             if not user.hashed_password:
                 user.hashed_password = hash_password(SEED_PASSWORD)
-                db.commit()
-            print(f"\u2713 Member already exists: {user_id}")
+            if is_admin and not user.is_admin:
+                user.is_admin = True
+            db.commit()
+            print(f"[OK] Member already exists: {user_id}")
             return True
 
         user = User(
@@ -38,14 +40,15 @@ def seed_user(user_id, email, full_name, phone=None):
             phone=phone,
             hashed_password=hash_password(SEED_PASSWORD),
             is_active=True,
+            is_admin=is_admin,
         )
         db.add(user)
         db.commit()
-        print(f"\u2713 Member created: {user_id} - {full_name} ({email})")
+        print(f"[OK] Member created: {user_id} - {full_name} ({email})")
         return True
     except Exception as error:
         db.rollback()
-        print(f"\u2717 Failed to create member: {error}")
+        print(f"[ERROR] Failed to create member: {error}")
         return False
     finally:
         db.close()
@@ -56,7 +59,7 @@ def seed_class(class_id, name, instructor, scheduled_at, capacity_total=20):
     db = SessionLocal()
     try:
         if db.query(GymClass).filter(GymClass.class_id == class_id).first():
-            print(f"\u2713 Class already exists: {class_id}")
+            print(f"[OK] Class already exists: {class_id}")
             return True
 
         from app.schemas import GymClassCreate
@@ -70,11 +73,11 @@ def seed_class(class_id, name, instructor, scheduled_at, capacity_total=20):
                 capacity_total=capacity_total,
             ),
         )
-        print(f"\u2713 Class created: {gym_class.class_id} - {gym_class.name}")
+        print(f"[OK] Class created: {gym_class.class_id} - {gym_class.name}")
         return True
     except Exception as error:
         db.rollback()
-        print(f"\u2717 Failed to create class: {error}")
+        print(f"[ERROR] Failed to create class: {error}")
         return False
     finally:
         db.close()
@@ -88,10 +91,10 @@ def seed_enrollments(user_id, class_id, count=1):
             enrollment = services.create_enrollment(
                 db, user_id, class_id, 1, f"seed-enroll-{user_id}-{i}"
             )
-            print(f"\u2713 Enrollment created: {enrollment.id}")
+            print(f"[OK] Enrollment created: {enrollment.id}")
     except Exception as error:
         db.rollback()
-        print(f"\u2717 Failed to create enrollment: {error}")
+        print(f"[ERROR] Failed to create enrollment: {error}")
     finally:
         db.close()
 
@@ -105,6 +108,8 @@ def seed_classes_and_members():
         ("MEMBER-001", "neha.kapoor@example.com", "Neha Kapoor", "+91-9876543210"),
         ("MEMBER-002", "arjun.mehta@example.com", "Arjun Mehta", "+91-9876543211"),
     ]
+
+    seed_user("ADMIN-001", "admin@example.com", "Gym Administrator", is_admin=True)
 
     print("=" * 60)
     print("Seeding classes")
@@ -134,7 +139,7 @@ def main():
         if seed_user(user_id, email, full_name, "+91-9876543210"):
             seed_enrollments(user_id, "CLASS-001", 1)
 
-        print(f"\n\u2713 Seeding complete! Sign in with password: {SEED_PASSWORD}")
+        print(f"\n[OK] Seeding complete! Sign in with password: {SEED_PASSWORD}")
 
 
 if __name__ == "__main__":

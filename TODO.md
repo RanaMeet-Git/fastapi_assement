@@ -21,8 +21,8 @@
 - [x] Add JWT dependency injection for protected routes
 
 ## Phase 5: Update Seed Scripts
-- [x] Update seed_data.py (no changes needed - works with existing endpoints)
-- [x] Update run_scenarios.py (no changes needed - test scenarios still valid)
+- [x] Update seed_data.py with a development administrator account
+- [x] Update run_scenarios.py to authenticate every protected request and assert outcomes
 
 ## Phase 6: Create CHANGES.md
 - [x] Document all changes and reasoning

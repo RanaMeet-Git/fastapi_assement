@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS users (
     phone           VARCHAR(20),
     created_at      TIMESTAMP DEFAULT NOW(),
     is_active       BOOLEAN DEFAULT TRUE,
+    is_admin        BOOLEAN NOT NULL DEFAULT FALSE,
     hashed_password VARCHAR(255)
 );
 
@@ -41,3 +42,6 @@ CREATE INDEX IF NOT EXISTS idx_enrollments_user_id ON enrollments(user_id);
 CREATE INDEX IF NOT EXISTS idx_enrollments_class_id ON enrollments(class_id);
 CREATE INDEX IF NOT EXISTS idx_enrollments_status ON enrollments(status);
 CREATE INDEX IF NOT EXISTS idx_enrollments_idempotency_key ON enrollments(idempotency_key);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_enrollments_user_idempotency_key
+    ON enrollments(user_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;

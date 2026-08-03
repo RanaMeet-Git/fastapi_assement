@@ -1,4 +1,4 @@
-from fastapi import Request, Depends, HTTPException, status
+from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from typing import Optional
 from datetime import datetime, timedelta
@@ -6,14 +6,17 @@ from jose import JWTError, jwt
 from passlib.context import CryptContext
 from app.schemas import AuthenticatedUser
 from app.config import settings
+from app.db import get_db
+from app.models import User
+from sqlalchemy.orm import Session
 
 # Password hashing context
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 # JWT configuration
 JWT_SECRET_KEY = settings.jwt_secret_key
-JWT_ALGORITHM = "HS256"
-JWT_EXPIRATION_HOURS = 24
+JWT_ALGORITHM = settings.jwt_algorithm
+JWT_EXPIRATION_HOURS = settings.jwt_expiration_hours
 
 security = HTTPBearer(auto_error=False)
 
@@ -82,6 +85,7 @@ async def get_current_user(
 
 async def require_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    db: Session = Depends(get_db),
 ) -> AuthenticatedUser:
     """
     Require a valid authenticated user. Raises 401 if no token is provided.
@@ -112,4 +116,24 @@ async def require_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    user = db.query(User).filter(User.user_id == user_id).first()
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is inactive",
+        )
+
     return AuthenticatedUser(user_id=user_id, username=user_id)
+
+
+async def require_admin_user(
+    current_user: AuthenticatedUser = Depends(require_current_user),
+    db: Session = Depends(get_db),
+) -> AuthenticatedUser:
+    """Require an active administrator for staff-only endpoints."""
+    user = db.query(User).filter(User.user_id == current_user.user_id).first()
+    if not user or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User account is inactive")
+    if not user.is_admin:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Administrator access required")
+    return current_user

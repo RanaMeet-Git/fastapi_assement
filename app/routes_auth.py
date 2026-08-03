@@ -63,6 +63,12 @@ def signin(signin_data: SigninRequest, db: Session = Depends(get_db)):
             detail="Invalid user ID or password"
         )
 
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is inactive"
+        )
+
     if not verify_password(signin_data.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

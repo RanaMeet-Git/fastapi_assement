@@ -32,10 +32,17 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-## 5. Configure (optional)
+## 5. Configure
 ```bash
 # .env
 DATABASE_URL=postgresql+psycopg2://postgres:postgres@localhost:5432/gymdb
+JWT_SECRET_KEY=replace-with-a-long-random-secret
+```
+
+For an existing database, apply the migration before starting the new version:
+
+```bash
+docker exec -i gym_pg psql -U postgres -d gymdb < sql/migrations/001_security_and_idempotency.sql
 ```
 
 ## 6. Run
@@ -57,17 +64,19 @@ python scripts/seed_data.py --all
 ## Testing Guide
 
 ```bash
-curl -X POST http://localhost:8000/users \
+curl -X POST http://localhost:8000/auth/signup \
   -H "Content-Type: application/json" \
-  -d '{"user_id": "MEMBER-001", "email": "member@example.com", "full_name": "Neha Kapoor"}'
+  -d '{"user_id": "MEMBER-001", "email": "member@example.com", "full_name": "Neha Kapoor", "password": "securepassword123"}'
 
-curl -X POST http://localhost:8000/classes \
+curl -X POST http://localhost:8000/auth/signin \
   -H "Content-Type: application/json" \
-  -d '{"class_id": "CLASS-001", "name": "Sunrise Yoga", "instructor": "Meera Nair", "scheduled_at": "2026-08-05T06:30:00", "capacity_total": 20}'
+  -d '{"user_id": "MEMBER-001", "password": "securepassword123"}'
 
 curl -X POST http://localhost:8000/enrollments \
   -H "Content-Type: application/json" \
-  -d '{"user_id": "MEMBER-001", "class_id": "CLASS-001", "seats_requested": 1, "idempotency_key": "test-1"}'
+  -H "Authorization: Bearer <access_token>" \
+  -d '{"class_id": "CLASS-001", "seats_requested": 1, "idempotency_key": "test-1"}'
 
-curl -X POST http://localhost:8000/enrollments/{enrollment_id}/cancel
+curl -X POST http://localhost:8000/enrollments/{enrollment_id}/cancel \
+  -H "Authorization: Bearer <access_token>"
 ```

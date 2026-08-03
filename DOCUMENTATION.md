@@ -34,7 +34,8 @@ API Layer (routes_*.py) → Business Logic (services.py) → ORM (models.py) →
 ## Database Schema
 
 ### `users`
-user_id (PK), email (unique), full_name, phone, created_at, is_active
+user_id (PK), email (unique), full_name, phone, created_at, is_active,
+is_admin, hashed_password
 
 ### `gym_classes`
 class_id (PK), name, instructor, scheduled_at, capacity_total (CHECK >= 0),
@@ -42,7 +43,7 @@ capacity_available (CHECK >= 0), created_at
 
 ### `enrollments`
 id (PK, UUID string), user_id (FK), class_id (FK), seats_requested
-(CHECK > 0, member + guests), idempotency_key, status (`enrolled` /
+(CHECK > 0, member + guests), idempotency_key (unique per user when present), status (`enrolled` /
 `cancelled`), created_at
 
 Relationships: User 1—N Enrollments, GymClass 1—N Enrollments. CASCADE
@@ -54,10 +55,11 @@ DELETE on both FKs.
 ```
 POST /enrollments
   → services.create_enrollment()
-      - optional idempotency lookup
+      - user ID derived from the JWT
+      - idempotency lookup backed by a database unique constraint
+      - conflicting reuse of a key with different booking details returns 409
       - validate capacity_available >= seats_requested
       - decrement capacity_available, insert enrollment row
-      - studio roster "sync window" delay
   → { enrollment_id, status }
 ```
 
@@ -68,6 +70,7 @@ POST /enrollments/{enrollment_id}/cancel
       - validate enrollment is still active
       - increment capacity_available by seats_requested
       - mark enrollment cancelled
+      - lock the enrollment row first to prevent double cancellation
   → enrollment detail
 ```
 
@@ -83,3 +86,4 @@ class, and invalid-input handling.
 - Keep business logic in `services.py`; routes stay thin.
 - New endpoints get Pydantic validation.
 - Mutating endpoints a client might retry should be idempotent.
+- Class creation is administrator-only; member sign-up never grants admin access.

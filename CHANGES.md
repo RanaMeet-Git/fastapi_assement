@@ -62,6 +62,23 @@ Removed the blocking polling loop entirely. If a studio roster sync is needed, i
 - `app/main.py` — Registered the auth router
 - `requirements.txt` — Added `python-jose[cryptography]`, `passlib[bcrypt]`, `bcrypt`
 
+## 7. Idempotency, Authorization, and Test Hardening
+
+- Added a database-enforced unique idempotency key per user in `models.py`,
+  `schema.sql`, and migration `sql/migrations/001_security_and_idempotency.sql`.
+- The enrollment API now derives the member ID from the JWT instead of the
+  request body, and rolls back failed database transactions.
+- Added `is_admin`; only administrators can create classes. Development seed
+  data creates `ADMIN-001` for local testing.
+- Inactive accounts cannot sign in.
+- Rewrote `run_scenarios.py` to authenticate every protected request and assert
+  the normal, retry, and concurrent-idempotency outcomes.
+- Removed committed database and JWT-secret defaults. Copy `.env.example` to
+  `.env` and supply deployment-specific secrets.
+- Cancellation now locks the enrollment row before checking its status, so
+  concurrent cancellation attempts cannot restore seats more than once.
+- Reusing an idempotency key with different class or seat details returns
+  `409 Conflict`; inactive users are rejected on all protected endpoints.
 ### Endpoints protected
 - **`POST /enrollments`** — Requires authentication (you must be logged in to enroll)
 - **`POST /enrollments/{id}/cancel`** — Requires authentication (you must be logged in to cancel)

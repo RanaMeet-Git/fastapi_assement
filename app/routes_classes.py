@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List
 from app.db import get_db
 from app.schemas import AuthenticatedUser, GymClassCreate, GymClassDetail
-from app.auth import require_current_user
+from app.auth import require_current_user, require_admin_user
 from app import services
 
 router = APIRouter(prefix="/classes", tags=["classes"])
@@ -13,9 +13,9 @@ router = APIRouter(prefix="/classes", tags=["classes"])
 def create_class(
     gym_class: GymClassCreate,
     db: Session = Depends(get_db),
-    current_user: AuthenticatedUser = Depends(require_current_user),
+    current_user: AuthenticatedUser = Depends(require_admin_user),
 ):
-    """Create a gym class. Requires authentication."""
+    """Create a gym class. Requires an administrator."""
     try:
         return services.create_class(db, gym_class)
     except ValueError as error:

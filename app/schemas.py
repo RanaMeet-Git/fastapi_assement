@@ -77,7 +77,6 @@ class GymClassDetail(BaseModel):
 
 
 class EnrollmentCreate(BaseModel):
-    user_id: str = Field(..., min_length=3, max_length=100)
     class_id: str = Field(..., min_length=3, max_length=100)
     seats_requested: int = Field(default=1, gt=0, le=5, description="Member + any guest spots")
     idempotency_key: Optional[str] = Field(None, max_length=255)
@@ -85,7 +84,6 @@ class EnrollmentCreate(BaseModel):
     class Config:
         json_schema_extra = {
             "example": {
-                "user_id": "MEMBER-001",
                 "class_id": "CLASS-001",
                 "seats_requested": 1,
                 "idempotency_key": "enrollment-abc-123"

@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Integer, DateTime, CheckConstraint, Text, ForeignKey, Boolean
+from sqlalchemy import Column, String, Integer, DateTime, CheckConstraint, Text, ForeignKey, Boolean, UniqueConstraint
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship
 from datetime import datetime
@@ -16,6 +16,7 @@ class User(Base):
     phone = Column(String(20), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     is_active = Column(Boolean, default=True)
+    is_admin = Column(Boolean, default=False, nullable=False)
     hashed_password = Column(String(255), nullable=True)
 
     # Relationships
@@ -59,4 +60,5 @@ class Enrollment(Base):
 
     __table_args__ = (
         CheckConstraint('seats_requested > 0', name='check_seats_requested_positive'),
+        UniqueConstraint('user_id', 'idempotency_key', name='uq_enrollments_user_idempotency_key'),
     )

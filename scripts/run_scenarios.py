@@ -1,184 +1,96 @@
 #!/usr/bin/env python3
-import requests
+"""Authenticated smoke and edge-case scenarios for the running API.
+
+Before running, seed an administrator once with: python scripts/seed_data.py --all
+"""
 import argparse
+import concurrent.futures
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import uuid
+
+import requests
 
 
 class ScenarioRunner:
-    def __init__(self, base_url, user_id, class_id):
-        self.base_url = base_url
-        self.user_id = user_id
-        self.class_id = class_id
+    def __init__(self, base_url: str):
+        self.base_url = base_url.rstrip("/")
+        self.admin_headers = self._sign_in("ADMIN-001", "securepassword123")
 
-    def ensure_user(self):
-        print(f"Ensuring member exists for {self.user_id}...")
-        response = requests.get(f"{self.base_url}/users/{self.user_id}")
-        if response.status_code == 404:
-            print(f"Creating member {self.user_id}...")
-            requests.post(
-                f"{self.base_url}/users",
-                json={
-                    "user_id": self.user_id,
-                    "email": f"{self.user_id.lower()}@example.com",
-                    "full_name": f"Test Member {self.user_id}",
-                    "phone": "+91-9876543210"
-                }
-            )
+    def _sign_in(self, user_id, password):
+        response = requests.post(f"{self.base_url}/auth/signin", json={"user_id": user_id, "password": password})
+        response.raise_for_status()
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
-    def ensure_class(self, capacity_total=100):
-        print(f"Ensuring class exists for {self.class_id}...")
-        response = requests.get(f"{self.base_url}/classes/{self.class_id}")
-        if response.status_code == 404:
-            print("Creating class...")
-            requests.post(
-                f"{self.base_url}/classes",
-                json={
-                    "class_id": self.class_id,
-                    "name": "Concurrency Test Class",
-                    "instructor": "Test Instructor",
-                    "scheduled_at": "2026-12-01T18:00:00",
-                    "capacity_total": capacity_total
-                }
-            )
+    def create_member(self, suffix):
+        user_id = f"MEMBER-{suffix}"
+        password = "scenario-password-123"
+        response = requests.post(f"{self.base_url}/auth/signup", json={
+            "user_id": user_id, "email": f"scenario{suffix}@example.com",
+            "full_name": "Scenario Member", "password": password,
+        })
+        response.raise_for_status()
+        return user_id, self._sign_in(user_id, password)
 
-    def enrollment_retry(self):
-        """Scenario: enrollment with timeout and client retry, same idempotency key."""
-        print("\n=== Running enrollment_retry scenario ===")
-        self.ensure_user()
-        self.ensure_class(capacity_total=100)
-
-        idempotency_key = f"retry-test-{int(time.time())}"
-        payload = {"user_id": self.user_id, "class_id": self.class_id, "seats_requested": 1, "idempotency_key": idempotency_key}
-
-        print(f"Attempt 1: Enrolling with idempotency_key={idempotency_key}")
-        try:
-            response1 = requests.post(f"{self.base_url}/enrollments", json=payload, timeout=1.0)
-            print(f"Attempt 1 response: {response1.status_code} - {response1.json()}")
-        except requests.exceptions.Timeout:
-            print("Attempt 1: Request timed out")
-
-        print("\nAttempt 2: Retrying same enrollment...")
-        try:
-            response2 = requests.post(f"{self.base_url}/enrollments", json=payload, timeout=10.0)
-            print(f"Attempt 2 response: {response2.status_code} - {response2.json()}")
-        except requests.exceptions.Timeout:
-            print("Attempt 2: Request timed out")
-
-        time.sleep(1)
-        print(f"\nFetching all enrollments for {self.user_id}...")
-        response = requests.get(f"{self.base_url}/enrollments?user_id={self.user_id}")
-        enrollments = response.json()
-        matching = [e for e in enrollments if e.get('idempotency_key') == idempotency_key]
-        print(f"Enrollments with idempotency_key={idempotency_key}: {len(matching)}")
-        for e in matching:
-            print(f"  - Enrollment ID: {e['id']}, Class: {e['class_id']}")
-
-    def concurrent_enrollment(self):
-        """Scenario: many members try to enroll in the same small class at once."""
-        print("\n=== Running concurrent_enrollment scenario ===")
-        limited_class_id = f"{self.class_id}-LIMITED"
-        capacity = 5
-        print(f"Creating a class with only {capacity} spots: {limited_class_id}")
-        requests.post(
-            f"{self.base_url}/classes",
-            json={"class_id": limited_class_id, "name": "Scarce Spots Class", "instructor": "Test Instructor",
-                  "scheduled_at": "2026-12-01T18:00:00", "capacity_total": capacity}
-        )
-
-        num_requests = 25
-        print(f"\nFiring {num_requests} concurrent 1-seat enrollment requests for {capacity} available spots...")
-
-        def enroll(i):
-            member_id = f"LOADTEST-{i}"
-            requests.post(
-                f"{self.base_url}/users",
-                json={"user_id": member_id, "email": f"{member_id.lower()}@example.com", "full_name": f"Load Test {i}"}
-            )
-            try:
-                response = requests.post(
-                    f"{self.base_url}/enrollments",
-                    json={"user_id": member_id, "class_id": limited_class_id, "seats_requested": 1}
-                )
-                return response.status_code == 201
-            except Exception:
-                return False
-
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            futures = [executor.submit(enroll, i) for i in range(num_requests)]
-            results = [f.result() for f in as_completed(futures)]
-
-        successful = sum(results)
-        print(f"Successful enrollments: {successful}/{num_requests} (only {capacity} should have succeeded)")
-
-        time.sleep(0.5)
-        gym_class = requests.get(f"{self.base_url}/classes/{limited_class_id}").json()
-        print(f"\nFinal capacity_available: {gym_class['capacity_available']} (should never be negative)")
-        print(f"capacity_total: {gym_class['capacity_total']}")
-        if successful > capacity:
-            print(f"OVERBOOKED: {successful} enrollments succeeded for only {capacity} spots")
-
-    def false_success(self):
-        """Scenario: API returns success on a constraint violation."""
-        print("\n=== Running false_success scenario ===")
-        self.ensure_user()
-        invalid_payload = {"user_id": self.user_id, "class_id": "DOES-NOT-EXIST", "seats_requested": 1}
-        print("Enrolling into a class that does not exist...")
-        response = requests.post(f"{self.base_url}/enrollments", json=invalid_payload)
-        print(f"Response status: {response.status_code}")
-        print(f"Response body: {response.json()}")
+    def create_class(self, suffix, capacity=10):
+        class_id = f"CLASS-{suffix}"
+        response = requests.post(f"{self.base_url}/classes", headers=self.admin_headers, json={
+            "class_id": class_id, "name": "Scenario Class", "instructor": "Test Instructor",
+            "scheduled_at": "2026-12-01T18:00:00", "capacity_total": capacity,
+        })
+        response.raise_for_status()
+        return class_id
 
     def main_flow(self):
-        """Scenario: a normal enroll -> cancel cycle."""
-        print("\n=== Running main_flow scenario ===")
-        self.ensure_user()
-        self.ensure_class(capacity_total=10)
+        suffix = str(int(time.time() * 1000))
+        user_id, headers = self.create_member(suffix)
+        class_id = self.create_class(suffix)
+        enrollment = requests.post(f"{self.base_url}/enrollments", headers=headers, json={
+            "class_id": class_id, "seats_requested": 1, "idempotency_key": f"main-{suffix}",
+        })
+        enrollment.raise_for_status()
+        enrollment_id = enrollment.json()["enrollment_id"]
+        cancellation = requests.post(f"{self.base_url}/enrollments/{enrollment_id}/cancel", headers=headers)
+        cancellation.raise_for_status()
+        print(f"PASS: {user_id} enrolled and cancelled {enrollment_id}")
 
-        print("\nEnrolling...")
-        response = requests.post(
-            f"{self.base_url}/enrollments",
-            json={"user_id": self.user_id, "class_id": self.class_id, "seats_requested": 1},
-            timeout=10.0
-        )
-        print(f"Enrollment response: {response.status_code} - {response.json()}")
+    def enrollment_retry(self):
+        suffix = str(int(time.time() * 1000))
+        _, headers = self.create_member(suffix)
+        class_id = self.create_class(suffix)
+        payload = {"class_id": class_id, "seats_requested": 1, "idempotency_key": f"retry-{suffix}"}
+        first = requests.post(f"{self.base_url}/enrollments", headers=headers, json=payload)
+        second = requests.post(f"{self.base_url}/enrollments", headers=headers, json=payload)
+        first.raise_for_status(); second.raise_for_status()
+        assert first.json()["enrollment_id"] == second.json()["enrollment_id"]
+        assert len(requests.get(f"{self.base_url}/enrollments/me", headers=headers).json()) == 1
+        print("PASS: retry returned one enrollment")
 
-        if response.status_code == 201:
-            enrollment_id = response.json()["enrollment_id"]
-            time.sleep(0.3)
-            print(f"\nCancelling enrollment {enrollment_id}...")
-            cancel_response = requests.post(f"{self.base_url}/enrollments/{enrollment_id}/cancel")
-            print(f"Cancel response: {cancel_response.status_code} - {cancel_response.json()}")
+    def concurrent_enrollment(self):
+        suffix = str(int(time.time() * 1000))
+        _, headers = self.create_member(suffix)
+        class_id = self.create_class(suffix, capacity=20)
+        payload = {"class_id": class_id, "seats_requested": 1, "idempotency_key": f"concurrent-{uuid.uuid4()}"}
+        def book(_):
+            return requests.post(f"{self.base_url}/enrollments", headers=headers, json=payload, timeout=15)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
+            responses = list(pool.map(book, range(10)))
+        assert all(response.status_code == 201 for response in responses)
+        ids = {response.json()["enrollment_id"] for response in responses}
+        assert len(ids) == 1
+        gym_class = requests.get(f"{self.base_url}/classes/{class_id}", headers=headers).json()
+        assert gym_class["capacity_available"] == 19
+        print("PASS: 10 concurrent identical retries consumed one spot")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run API test scenarios")
-    parser.add_argument("--scenario", default="all",
-                         choices=["enrollment_retry", "concurrent_enrollment", "false_success", "main_flow", "all"],
-                         help="Scenario to run")
-    parser.add_argument("--base-url", default="http://localhost:8000", help="Base URL of the API")
-    parser.add_argument("--user-id", default="MEMBER-001", help="Member ID to use")
-    parser.add_argument("--class-id", default="CLASS-001", help="Class ID to use")
-    parser.add_argument("--repeat", type=int, default=1, help="Number of times to repeat the scenario")
-
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--scenario", choices=["main_flow", "enrollment_retry", "concurrent_enrollment", "all"], default="all")
+    parser.add_argument("--base-url", default="http://localhost:8000")
     args = parser.parse_args()
-    runner = ScenarioRunner(args.base_url, args.user_id, args.class_id)
-
-    scenarios = {
-        "enrollment_retry": runner.enrollment_retry,
-        "concurrent_enrollment": runner.concurrent_enrollment,
-        "false_success": runner.false_success,
-        "main_flow": runner.main_flow,
-        "all": runner.main_flow,
-    }
-
-    for i in range(args.repeat):
-        if args.repeat > 1:
-            print(f"\n{'=' * 60}")
-            print(f"Iteration {i + 1}/{args.repeat}")
-            print(f"{'=' * 60}")
-        scenarios[args.scenario]()
-        if i < args.repeat - 1:
-            time.sleep(1)
+    runner = ScenarioRunner(args.base_url)
+    scenarios = [runner.main_flow, runner.enrollment_retry, runner.concurrent_enrollment]
+    for scenario in scenarios if args.scenario == "all" else [getattr(runner, args.scenario)]:
+        scenario()
 
 
 if __name__ == "__main__":

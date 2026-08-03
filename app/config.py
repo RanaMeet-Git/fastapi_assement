@@ -5,7 +5,7 @@ class Settings(BaseSettings):
     """Application configuration settings."""
 
     # Database configuration
-    database_url: str = "postgresql+psycopg2://postgres:Rana%40fission@localhost:5432/gym"
+    database_url: str
 
     # Enrollment processing configuration
     enable_strict_idempotency_check: bool = False
@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     roster_lock_timeout: int = 0
 
     # JWT configuration
-    jwt_secret_key: str = "gym-class-api-secret-key-change-in-production"
+    jwt_secret_key: str
     jwt_algorithm: str = "HS256"
     jwt_expiration_hours: int = 24
 
