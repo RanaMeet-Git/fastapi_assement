@@ -1,10 +1,12 @@
+from typing import List
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List
+
+from app import services
+from app.auth import require_admin_user, require_current_user
 from app.db import get_db
 from app.schemas import AuthenticatedUser, GymClassCreate, GymClassDetail
-from app.auth import require_current_user, require_admin_user
-from app import services
 
 router = APIRouter(prefix="/classes", tags=["classes"])
 

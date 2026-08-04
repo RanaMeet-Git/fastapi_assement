@@ -1,11 +1,13 @@
+from typing import List
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List
-from app.db import get_db
-from app.schemas import EnrollmentCreate, EnrollmentResponse, EnrollmentDetail, AuthenticatedUser
-from app.config import settings
-from app.auth import require_current_user
+
 from app import services
+from app.auth import require_current_user
+from app.config import settings
+from app.db import get_db
+from app.schemas import AuthenticatedUser, EnrollmentCreate, EnrollmentDetail, EnrollmentResponse
 
 router = APIRouter(prefix="/enrollments", tags=["enrollments"])
 
@@ -16,30 +18,29 @@ def create_enrollment(
     db: Session = Depends(get_db),
     current_user: AuthenticatedUser = Depends(require_current_user),
 ):
-    """
-    Enroll a member into a class.
-
-    Requires authentication. The member identity comes from the JWT,
-    not client-supplied request data.
-    """
+    """Enroll the signed-in member into a class."""
     try:
         new_enrollment = services.create_enrollment(
-            db, current_user.user_id, enrollment.class_id,
-            enrollment.seats_requested, enrollment.idempotency_key
+            db,
+            current_user.user_id,
+            enrollment.class_id,
+            enrollment.seats_requested,
+            enrollment.idempotency_key,
         )
-        return EnrollmentResponse(enrollment_id=new_enrollment.id, status=new_enrollment.status)
-    except services.IdempotencyConflictError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        return EnrollmentResponse(
+            enrollment_id=new_enrollment.id, status=new_enrollment.status
+        )
+    except services.IdempotencyConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
     except Exception:
         if settings.enable_graceful_degradation:
             return EnrollmentResponse(
                 enrollment_id="00000000-0000-0000-0000-000000000000",
                 status="pending",
             )
-        else:
-            raise HTTPException(status_code=500, detail="Enrollment failed")
+        raise HTTPException(status_code=500, detail="Enrollment failed")
 
 
 @router.get("/me", response_model=List[EnrollmentDetail])
@@ -57,21 +58,16 @@ def cancel_enrollment(
     db: Session = Depends(get_db),
     current_user: AuthenticatedUser = Depends(require_current_user),
 ):
-    """Cancel an enrollment and release its seats.
-
-    Requires authentication. Users can only cancel their own enrollments.
-    """
+    """Cancel the member's enrollment and release its seats."""
     try:
-        # Verify the enrollment exists and belongs to the current user
         enrollment = services.get_enrollment_by_id(db, enrollment_id)
         if not enrollment:
             raise HTTPException(status_code=404, detail="Enrollment not found")
         if enrollment.user_id != current_user.user_id:
             raise HTTPException(
                 status_code=403,
-                detail="You can only cancel your own enrollments"
+                detail="You can only cancel your own enrollments",
             )
-        enrollment = services.cancel_enrollment(db, enrollment_id)
-        return enrollment
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        return services.cancel_enrollment(db, enrollment_id)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))

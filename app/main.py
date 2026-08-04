@@ -1,8 +1,8 @@
 from fastapi import FastAPI
 from app.db import init_db
-from app.routes_classes import router as classes_router
-from app.routes_enrollments import router as enrollments_router
-from app.routes_auth import router as auth_router
+from app.routes.auth import router as auth_router
+from app.routes.classes import router as classes_router
+from app.routes.enrollments import router as enrollments_router
 
 app = FastAPI(title="Gym Class Booking API", version="1.0.0")
 
